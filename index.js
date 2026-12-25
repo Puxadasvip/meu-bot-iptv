@@ -2,14 +2,16 @@ const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const qrcode = require('qrcode-terminal');
 const axios = require('axios');
 const fs = require('fs');
+const Jimp = require('jimp');
 
 // ================= CONFIGURAÇÃO =================
 const seuNumero = '5511925410635@c.us';
-const API_TESTE = 'https://atmos.panelbr.site/api/chatbot/VdWXYPj13q/VpKDaPJLRA';
-const MINHA_CHAVE_PIX = '35998632886';
+const API_TESTE = 'https://cinemax.top/api/chatbot/NKWP67qLPR/BV4D3rLaqZ';
+const MINHA_CHAVE_PIX = 'leogameplaysteam@gmail.com';
 const NOME_PIX = 'Jose Leandro Silva Cardoso';
 const BANCO_DADOS = './clientes.json';
 const LINK_APP = 'https://xciptv.br.uptodown.com/android/download';
+const CARD_TEMPLATE_PATH = './card_template.png'; // Imagem base dentro da pasta meu-bot-iptv
 
 let manutencaoAtiva = false;
 
@@ -19,8 +21,57 @@ if (!fs.existsSync(BANCO_DADOS)) {
 
 const usuariosSaudados = new Set();
 
-// NOVA FUNÇÃO DE CARD VISUAL TURBINADA
-function gerarCardVip(nome, vencimento, bonus = '') {
+// FUNÇÃO PARA GERAR A IMAGEM DO CARTÃO VIP COM JIMP (100% JS - SEM ERROS NO TERMUX)
+async function gerarImagemCardVip(nome, vencimento) {
+    if (!fs.existsSync(CARD_TEMPLATE_PATH)) return null;
+
+    try {
+        const image = await Jimp.read(CARD_TEMPLATE_PATH);
+        
+        // Carrega as fontes do Jimp
+        const fontNome = await Jimp.loadFont(Jimp.FONT_SANS_32_WHITE);
+        const fontData = await Jimp.loadFont(Jimp.FONT_SANS_32_WHITE);
+
+        const largura = image.bitmap.width;
+        const altura = image.bitmap.height;
+
+        const textoNome = nome.toUpperCase();
+        const textoData = vencimento;
+
+        // Escreve o Nome do Cliente centralizado (ajuste o Y se precisar subir/descer)
+        image.print(
+            fontNome,
+            0,
+            altura * 0.52,
+            {
+                text: textoNome,
+                alignmentX: Jimp.HORIZONTAL_ALIGN_CENTER
+            },
+            largura
+        );
+
+        // Escreve a Data de Validade centralizada
+        image.print(
+            fontData,
+            0,
+            altura * 0.82,
+            {
+                text: textoData,
+                alignmentX: Jimp.HORIZONTAL_ALIGN_CENTER
+            },
+            largura
+        );
+
+        const buffer = await image.getBufferAsync(Jimp.MIME_PNG);
+        return new MessageMedia('image/png', buffer.toString('base64'), 'cartao_vip.png');
+    } catch (err) {
+        console.error("Erro ao processar imagem no Jimp:", err);
+        return null;
+    }
+}
+
+// FUNÇÃO FALLBACK EM TEXTO
+function gerarCardVipTexto(nome, vencimento, bonus = '') {
     return `💳 *CARTÃO DE ACESSO LEO IPTV* 💳\n` +
            `________________________________\n\n` +
            `👤 *TITULAR:* ${nome.toUpperCase()}\n` +
@@ -52,7 +103,6 @@ const client = new Client({
     }
 });
 
-
 client.on('qr', (qr) => {
     console.log('\n=============================================');
     console.log('SCANEE O QR CODE ABAIXO AGORA:');
@@ -60,7 +110,6 @@ client.on('qr', (qr) => {
     console.log('=============================================\n');
     qrcode.generate(qr, {small: false});
 });
-
 
 client.on('ready', () => {
     console.log('🚀 BOT LEO IPTV ONLINE NO TERMUX (MODO TEXTO ESTÁVEL)!');
@@ -83,9 +132,10 @@ client.on('ready', () => {
                     const diffDias = Math.ceil((venc - hoje) / (1000 * 60 * 60 * 24));
 
                     if (diffDias === 2) {
-                        await client.sendMessage(id, `⚠️ *AVISO DE VENCIMENTO*\n\nOlá, *${nomeCliente}*! Passando para lembrar que sua assinatura vence em *2 dias*. Não fique sem sinal! Digite *6* para renovar. 📺`);
-                    } else if (diffDias === 0) {
-                        await client.sendMessage(id, `🚫 *VENCIMENTO HOJE*\n\nOi, *${nomeCliente}*! Sua assinatura vence hoje. Para renovar, digite *6* e envie o comprovante! 💸`);
+                        await client.sendMessage(id, `⚠️ *AVISO DE VENCIMENTO*\n\nOlá, *${nomeCliente}*! Tudo bem? Passando para Lembrar que sua assinatura vence em (2) Dias,🗓️ Para Facilitar a sua renovação e não ficar sem sinal, Voce Pode antecipar o pagamento pelo nosso link seguro, \n📺📺 Plano 2 Telas (R$ 25,00): https://mpago.la/1Ha99wR  \n📺📺​📺📺 Plano 4 Telas (R$ 50,00): https://mpago.la/2ouaMZd    \n\n*Aceitamos Pix e Cartão de Credito, qualquer duvida estou por aqui!*`);
+
+                   } else if (diffDias === 0) {
+                        await client.sendMessage(id, `🚫 *VENCIMENTO HOJE*\n\nOi, *${nomeCliente}*! Seu plano vence hoje,🚨 Renove agora mesmo para garanti a continuidade dos seus canais sem interrupção. \n🔹 2 Telas (R$ 25,00): https://mpago.la/1Ha99wR   ​\n🔹 4 Telas (R$ 50,00): https://mpago.la/2ouaMZd   ​\n\n⚡*O pagamento via Pix ou Cartão é aprovado na hora, assim que pagar, me envia o comprovante por aqui para confirmar sua renovação!*`);
                     }
                 }
             } catch (e) { console.error("Erro nas 09h:", e.message); }
@@ -115,22 +165,19 @@ client.on('ready', () => {
 client.on('message_create', async (msg) => {
     try {
         if (msg.from === 'status@broadcast') return;
+        if (msg.from.endsWith('@g.us')) return;
         if (!msg.body && !msg.type) return;
 
-        const chat = await msg.getChat();
-        if (chat.isGroup) return;
-
-        const texto = msg.body ? msg.body.toLowerCase() : '';
+        const texto = (msg.body && typeof msg.body === 'string') ? msg.body.trim().toLowerCase() : '';
         const msgDe = msg.from;
 
-        // ================= NOVAS FUNÇÕES DE ALUGUEL =================
         const db = JSON.parse(fs.readFileSync(BANCO_DADOS));
         const hojeIso = new Date().toISOString().split('T')[0];
         const clienteAtivo = db[msgDe];
         const ehDono = msg.fromMe;
 
-        // TRAVA DE SEGURANÇA: Bloqueia comandos EXCETO !planos e !meuplano
-        if (texto.startsWith('!') && !ehDono && texto !== '!planos' && texto !== '!meuplano') {
+        // TRAVA DE SEGURANÇA
+        if (texto && texto.startsWith('!') && !ehDono && texto !== '!planos' && texto !== '!meuplano') {
             if (!clienteAtivo || clienteAtivo.vencimento < hojeIso) {
                 return msg.reply("⚠️ *ACESSO RESTRITO*\n\nSeu plano expirou ou você ainda não possui uma assinatura ativa.\n\nPara renovar ou assinar, digite *!planos*");
             }
@@ -143,7 +190,7 @@ client.on('message_create', async (msg) => {
             return;
         }
 
-        // NOVO COMANDO MEU PLANO COM BARRA DE PROGRESSO VISUAL
+        // COMANDO MEU PLANO
         if (texto === '!meuplano') {
             if (!clienteAtivo) {
                 return msg.reply("❌ Você ainda não possui um plano cadastrado em nosso sistema.");
@@ -155,7 +202,6 @@ client.on('message_create', async (msg) => {
             const diffDias = Math.ceil((venc - hoje) / (1000 * 60 * 60 * 24));
             const dataFmt = venc.toLocaleDateString('pt-BR');
 
-            // Gerador de barra visual
             let barra = "";
             if (diffDias >= 25) barra = "██████████ 100%";
             else if (diffDias >= 20) barra = "████████░░ 80%";
@@ -170,7 +216,7 @@ client.on('message_create', async (msg) => {
             respostaPlano += `⏳ *TEMPO RESTANTE:* ${diffDias > 0 ? diffDias + ' dias' : 'Expirado'}\n\n`;
 
             if (diffDias > 0) {
-                respostaPlano += `📊 *CONSUMO:* \n[${barra}]\n\n✅ Seu sinal está operando normalmente.`;
+                respostaPlano += `📊 *CONSUMO:* \n[${barra}]\n\n ✅ Seu sinal está operando normalmente.`;
             } else if (diffDias === 0) {
                 respostaPlano += `🟡 *STATUS:* Vence Hoje!\n⚠️ Renove para não perder o sinal.`;
             } else {
@@ -180,7 +226,6 @@ client.on('message_create', async (msg) => {
             await msg.reply(respostaPlano);
             return;
         }
-        // ============================================================
 
         if (manutencaoAtiva && !msg.fromMe && !usuariosSaudados.has(msgDe)) {
             await msg.reply('⚠️ COMUNICADO LEO IPTV\n\nNosso servidor principal está em manutenção programada para melhorias. Previsão de retorno em 30-60 min. Agradecemos a paciência!');
@@ -195,7 +240,7 @@ client.on('message_create', async (msg) => {
         if (texto === '!adm') {
             if (!msg.fromMe) return;
             const menuAdm = `🛠️ *MENU ADM LEO IPTV*\n\n` +
-                `1️⃣ *!pago [dias]* -> Ativa e envia Card.\n` +
+                `1️⃣ *!pago [dias] [nome]* -> Ativa e envia imagem VIP.\n` +
                 `2️⃣ *!pago [dias] @numero* -> Ativa e dá bônus.\n` +
                 `3️⃣ *!vencimentos* -> Lista Geral.\n` +
                 `4️⃣ *!caixa* -> Vendas do mês.\n` +
@@ -259,24 +304,38 @@ client.on('message_create', async (msg) => {
             return;
         }
 
+        // ================= COMANDO !PAGO COM IMAGEM GERADA VIA JIMP =================
         if (texto.startsWith('!pago ')) {
             if (!msg.fromMe) return;
-            const partes = texto.split(' ');
+            const partes = msg.body.trim().split(' ');
             const dias = parseInt(partes[1]);
             if (isNaN(dias)) return;
 
             const dbPago = JSON.parse(fs.readFileSync(BANCO_DADOS));
-            const contatoAlvo = await chat.getContact();
-            const nomeReal = contatoAlvo.pushname || 'Cliente';
+            let idAlvo = msg.to;
+
+            if (msg.hasQuotedMsg) {
+                idAlvo = msg._data.quotedParticipant || idAlvo;
+            }
+
+            const numeroPuro = idAlvo.split('@')[0];
+            const telefoneFormatado = `+${numeroPuro}`;
+
+            let nomeDigitado = partes.slice(2).join(' ').trim();
+            let nomeFinal = nomeDigitado ? nomeDigitado : (msg._data.notifyName || telefoneFormatado);
 
             const vencDate = new Date();
             vencDate.setDate(vencDate.getDate() + dias);
             const vencFormatado = vencDate.toLocaleDateString('pt-BR');
 
-            dbPago[msg.to] = { vencimento: vencDate.toISOString().split('T')[0], nome: nomeReal };
+            dbPago[idAlvo] = { 
+                vencimento: vencDate.toISOString().split('T')[0], 
+                nome: nomeFinal,
+                telefone: telefoneFormatado
+            };
 
             let msgBonusTxt = '';
-            if (partes[2]) {
+            if (partes[2] && partes[2].startsWith('@')) {
                 const idIndicador = partes[2].replace('@', '') + '@c.us';
                 if (dbPago[idIndicador]) {
                     let dataBonus = new Date(dbPago[idIndicador].vencimento + 'T00:00:00');
@@ -288,9 +347,20 @@ client.on('message_create', async (msg) => {
 
             fs.writeFileSync(BANCO_DADOS, JSON.stringify(dbPago, null, 2));
 
-            // Chamada do novo card VIP visual
-            const card = gerarCardVip(nomeReal, vencFormatado, msgBonusTxt);
-            await client.sendMessage(msg.to, card);
+            // Tenta gerar e enviar a imagem do cartão VIP
+            try {
+                const mediaCard = await gerarImagemCardVip(nomeFinal, vencFormatado);
+                if (mediaCard) {
+                    await client.sendMessage(idAlvo, mediaCard, { caption: msgBonusTxt || '✅ *Sua assinatura foi ativada com sucesso!*' });
+                } else {
+                    const cardTexto = gerarCardVipTexto(nomeFinal, vencFormatado, msgBonusTxt);
+                    await client.sendMessage(idAlvo, cardTexto);
+                }
+            } catch (err) {
+                console.error("Erro ao enviar cartão:", err);
+                const cardTexto = gerarCardVipTexto(nomeFinal, vencFormatado, msgBonusTxt);
+                await client.sendMessage(idAlvo, cardTexto);
+            }
             return;
         }
 
@@ -310,15 +380,13 @@ client.on('message_create', async (msg) => {
                 try {
                     const clienteV = dbVenc[id];
                     const dataVenc = new Date(clienteV.vencimento + 'T00:00:00');
-                    const contatoInfo = await client.getContactById(id);
-                    const numeroReal = contatoInfo.number;
-
-                    if (numeroReal.length > 15) continue;
+                    let telExibir = clienteV.telefone || `+${id.split('@')[0]}`;
+                    let nomeExibir = clienteV.nome || 'Cliente';
 
                     let status = (dataVenc < hojeVenc) ? '🔴 VENCIDO' : (dataVenc.getTime() === hojeVenc.getTime() ? '🟡 HOJE' : '🟢 ATIVO');
 
-                    lista += `👤 *Nome:* ${clienteV.nome}\n`;
-                    lista += `📱 *Número:* ${numeroReal}\n`;
+                    lista += `👤 *Nome:* ${nomeExibir}\n`;
+                    lista += `📱 *Número:* ${telExibir}\n`;
                     lista += `📆 *Vencimento:* ${dataVenc.toLocaleDateString('pt-BR')}\n`;
                     lista += `📌 *Status:* ${status}\n`;
                     lista += `__________________________\n`;
@@ -343,7 +411,6 @@ client.on('message_create', async (msg) => {
         const contato = await msg.getContact();
 
         const responderComDelay = async (mensagem) => {
-            await chat.sendStateTyping();
             return new Promise(resolve => {
                 setTimeout(async () => {
                     await client.sendMessage(msg.from, mensagem);
@@ -352,7 +419,7 @@ client.on('message_create', async (msg) => {
             });
         };
 
-        const MENU_PADRAO = `Olá! Bem-vindo ao suporte *Leo IPTV*. 🚀\nSe Quiser Alugar Nosso Bot de Atendimentos Para O Seu Negocio Digita !PLANOS para continuar com seu atendimento escolha uma Das opcões abaixo:\n\n1️⃣ -  🕗 Horário de funcionamento\n2️⃣ - 🤵🏻 Falar com o suporte (Leo)\n3️⃣ - 🏠 Ver o endereço da loja\n4️⃣ - 🔖 Cupom de desconto\n5️⃣ - 🚀 SOLICITAR TESTE GRÁTIS\n6️⃣ - 💳 PAGAR VIA PIX / RENOVAR\n7️⃣ - 📺 VER PLANOS E PREÇOS\n8️⃣ - 📝 LISTA DE CANAIS\n9️⃣ - 🎁 GANHE MESES GRÁTIS\n🔟 - 📖 TUTORIAL DE INSTALAÇÃO\n1️⃣1️⃣ - 📥 BAIXAR NOSSO APLICATIVO`;
+        const MENU_PADRAO = `Olá! Bem-vindo ao suporte *Leo IPTV*. 🚀\nSe Quiser Alugar Nosso Bot de Atendimentos Para O Seu Negocio Digita !PLANOS para continuar com seu atendimento escolha uma Das opcões abaixo:\n\n1️⃣ -  8️⃣ Horário de funcionamento\n2️⃣ - 🤵🏻 Falar com o suporte (Leo)\n3️⃣ - 🏠 Ver o endereço da loja\n4️⃣ - 🔖 Cupom de desconto\n5️⃣ - 🚀 SOLICITAR TESTE GRÁTIS\n6️⃣ - 💳 PAGAR VIA PIX / RENOVAR\n7️⃣ - 📺 VER PLANOS E PREÇOS\n8️⃣ - 📝 LISTA DE CANAIS\n9️⃣ - 🎁 GANHE MESES GRÁTIS\n🔟 - 📖 TUTORIAL DE INSTALAÇÃO\n1️⃣1️⃣ - 📥 BAIXAR NOSSO APLICATIVO`;
 
         if (!usuariosSaudados.has(msgDe)) {
             usuariosSaudados.add(msgDe);
@@ -374,7 +441,7 @@ client.on('message_create', async (msg) => {
             await responderComDelay('⏳ *GERANDO SEU TESTE GRÁTIS...*');
             try {
                 const response = await axios.post(API_TESTE, {}, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-                if (response.data.reply) {
+                if (response.data && response.data.reply) {
                     await client.sendMessage(msg.from, response.data.reply);
                     await client.sendMessage(msg.from, '✅ *Teste gerado com sucesso!* Você tem 1 hora para aproveitar o melhor conteúdo.\n\nAssista no celular, TV ou PC! 🚀');
                     setTimeout(async () => {
@@ -401,7 +468,10 @@ client.on('message_create', async (msg) => {
         }
         else if (texto === '!status') await msg.reply('✅ Bot Leo IPTV está Ativo!');
 
-    } catch (error) { console.error('Erro:', error.message); }
+    } catch (error) { 
+        console.error('Erro detalhado:', error); 
+    }
 });
 
 client.initialize();
+
